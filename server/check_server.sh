@@ -15,10 +15,12 @@ echo "check" > "/tmp/$T"
 code=$(curl -sS --max-time 15 -T "/tmp/$T" "ftp://$FTP_USER:$FTP_PASS@127.0.0.1/$T" -o /dev/null -w '%{response_code}' 2>/dev/null)
 [ "$code" = "226" ] && ok "FTP login and upload on this laptop (code 226)" || bad "FTP upload failed (code '$code')"
 [ -f "$FTP_ROOT/$T" ] && ok "file stored in $FTP_ROOT" || bad "file not found in $FTP_ROOT"
-rm -f "/tmp/$T" "$FTP_ROOT/$T"
+rm -f "/tmp/$T"
+curl -sS --max-time 15 -Q "DELE $T" "ftp://$FTP_USER:$FTP_PASS@127.0.0.1/" -o /dev/null 2>/dev/null
 ping -c 2 -W 2 "$PEER_IP" >/dev/null 2>&1 && ok "laptop 1 ($PEER_IP) answers ping" || bad "laptop 1 ($PEER_IP) does not answer (cable? its IP set?)"
 echo "--- info ---"
-echo "firewall: $(ufw status 2>/dev/null | head -1)"
+FW=$(ufw status 2>/dev/null | head -1); [ -n "$FW" ] || FW="(run with sudo to see)"
+echo "firewall: $FW"
 echo "storage : $(df -h "$FTP_ROOT" | awk 'NR==2{print $4" free of "$2}')   files: $(ls "$FTP_ROOT" | wc -l)"
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
