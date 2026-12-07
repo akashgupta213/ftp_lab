@@ -23,14 +23,28 @@ $NS sysctl -w net.ipv4.ip_forward=1 >/dev/null
 echo "this laptop: $(cat /proc/sys/net/ipv4/ip_forward)   core: $($NS cat /proc/sys/net/ipv4/ip_forward)"
 
 echo "== 2. NAT rule inside the core for $UE_NET =="
-if $NS iptables -t nat -C POSTROUTING -s "$UE_NET" ! -o ogstun -j MASQUERADE 2>/dev/null; then
+# The core container may hold rules made natively with nft. "iptables -C/-S" cannot read such a chain
+# (it says "incompatible, use nft tool"), so the check and the listing use nft when it is installed.
+NFT=$(command -v nft 2>/dev/null)
+rule_present() {
+  if [ -n "$NFT" ]; then
+    $NS nft list chain ip nat POSTROUTING 2>/dev/null | grep -F "saddr $UE_NET" | grep -q masquerade
+  else
+    $NS iptables -t nat -C POSTROUTING -s "$UE_NET" ! -o ogstun -j MASQUERADE 2>/dev/null
+  fi
+}
+if rule_present; then
   echo "rule already present"
 else
   $NS iptables -t nat -A POSTROUTING -s "$UE_NET" ! -o ogstun -j MASQUERADE \
     || { echo "STOP: could not add the NAT rule"; exit 1; }
-  echo "rule added"
+  if rule_present || [ -z "$NFT" ]; then echo "rule added"; else echo "STOP: rule was added but cannot be seen; check with: nsenter -t $PID -n nft list ruleset"; exit 1; fi
 fi
-$NS iptables -t nat -S POSTROUTING
+if [ -n "$NFT" ]; then
+  $NS nft list chain ip nat POSTROUTING 2>&1 | grep -v '^# Warning'
+else
+  $NS iptables -t nat -S POSTROUTING 2>&1
+fi
 
 echo "== 3. Route from the core to the server =="
 $NS ip route get "$SERVER"
